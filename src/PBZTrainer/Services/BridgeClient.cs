@@ -229,8 +229,8 @@ namespace PBZTrainer.Services
         /// </summary>
         private static readonly HashSet<string> KnownIneffective = new(StringComparer.OrdinalIgnoreCase)
         {
-            "potions_no_cost", "consumables_no_cost",
-            "medicine_infinite", "medicine_count", "medicine_duration"
+            // 只改 value 字段、不影响实际次数：确认无效
+            "medicine_count"
         };
 
         /// <summary>实测「有效果但不完整」的功能说明，显示在卡片提示里。</summary>
@@ -269,16 +269,66 @@ namespace PBZTrainer.Services
             }
         }
 
+        /// <summary>
+        /// 注意：这组「不消耗」类功能不能靠传大 value 来实现。
+        /// 实测桥接会把 value 直接当成「设置剩余次数/数量」写进背包，
+        /// 传 100000 的结果是把药剂次数改成 100000，而不是「不消耗」。
+        /// 所以这里不再做任何 value 覆盖，一律用功能表里的默认值。
+        /// </summary>
+        private static readonly Dictionary<string, double> FeatureValueOverride = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 这几项在开启时桥接常出现「首次安装 hook 失败」：返回已应用但回读 enabled=false。
+        /// 开启后回读确认，未生效就重发，最多 3 次。
+        /// </summary>
+        private static readonly HashSet<string> RetryOnEnable = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "potions_no_cost", "consumables_no_cost", "medicine_infinite", "medicine_duration"
+        };
+
         public async Task<JsonObject> ApplyFeatureAsync(FeatureVm vm, CancellationToken ct = default)
         {
             var req = new JsonObject
             {
                 ["command"] = "feature",
                 ["id"] = vm.Id,
-                ["enabled"] = vm.IsEnabled,
-                ["value"] = vm.NumericValue
+                ["enabled"] = vm.IsEnabled
             };
-            return await RequestAsync(req, ct);
+            // 只有真正带数值的功能才发 value。toggle / apply 型多发 value 时，
+            // 桥接会把它当成「要写入的数值」——例如 potions_no_cost 会把药剂上限写成该值。
+            if (vm.HasValue) req["value"] = vm.NumericValue;
+
+            var result = await RequestAsync(req, ct);
+
+            if (vm.IsEnabled && RetryOnEnable.Contains(vm.Id))
+            {
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    await Task.Delay(700, ct);
+                    bool? on = await ReadFeatureEnabledAsync(vm.Id, ct);
+                    if (on == true) break;
+                    result = await RequestAsync(req, ct);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>回读某个功能当前的 enabled；读不到返回 null。</summary>
+        private async Task<bool?> ReadFeatureEnabledAsync(string id, CancellationToken ct)
+        {
+            try
+            {
+                var caps = await RequestAsync(new JsonObject { ["command"] = "capabilities" }, ct, 15000);
+                if (caps?["features"] is not JsonArray arr) return null;
+                foreach (var node in arr.OfType<JsonObject>())
+                {
+                    if (Str(node["id"]) != id) continue;
+                    return IsTrue(node["enabled"]);
+                }
+            }
+            catch { }
+            return null;
         }
 
         /// <summary>收集类功能：不断投递 collection_step 直到 pending 为 false。</summary>

@@ -12,12 +12,16 @@
     <PlatformTarget>x64</PlatformTarget>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
-    <Version>1.11.16</Version>
-    <AssemblyVersion>1.11.16.0</AssemblyVersion>
-    <FileVersion>1.11.16.0</FileVersion>
+    <Version>1.12.09</Version>
+    <AssemblyVersion>1.12.9.0</AssemblyVersion>
+    <FileVersion>1.12.9.0</FileVersion>
     <!-- 可选：把游戏组件打进 exe（发布单文件版用）。默认不打包。 -->
     <EmbedBridge Condition="'$(EmbedBridge)' == ''">false</EmbedBridge>
-    <BridgeDll Condition="'$(BridgeDll)' == ''">$(MSBuildThisFileDirectory)Data\PBZBridge.dll</BridgeDll>
+    <!-- 默认内嵌 UE4SS 兼容版；UseOriginalBridge=true 时内嵌未打补丁的原版。 -->
+    <UseOriginalBridge Condition="'$(UseOriginalBridge)' == ''">false</UseOriginalBridge>
+    <BridgeDll Condition="'$(BridgeDll)' != ''">$(BridgeDll)</BridgeDll>
+    <BridgeDll Condition="'$(BridgeDll)' == '' And '$(UseOriginalBridge)' == 'true'">$(MSBuildThisFileDirectory)Data\PBZBridge.original.dll</BridgeDll>
+    <BridgeDll Condition="'$(BridgeDll)' == '' And '$(UseOriginalBridge)' != 'true'">$(MSBuildThisFileDirectory)Data\PBZBridge.dll</BridgeDll>
     <Product>影之刃零修改器</Product>
     <Company>初五助手</Company>
   </PropertyGroup>
